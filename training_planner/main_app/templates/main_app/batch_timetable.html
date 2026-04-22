@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+{% load matrix_filters %}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Batch Timetable</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .schedule-cell {
+            @apply p-2 border border-gray-200 text-xs min-h-20 bg-blue-50;
+        }
+        .schedule-cell.mwf {
+            @apply bg-green-100 border-green-300;
+        }
+        .schedule-cell.tts {
+            @apply bg-purple-100 border-purple-300;
+        }
+        .schedule-cell.regular {
+            @apply bg-yellow-100 border-yellow-300;
+        }
+        .schedule-header {
+            @apply bg-gray-200 font-bold p-2 text-center border border-gray-300;
+        }
+        .day-header {
+            @apply bg-gray-100 font-semibold p-1 text-center text-xs border border-gray-300;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-500 to-purple-600 min-h-screen p-6">
+    <div class="bg-white rounded-lg shadow-2xl overflow-hidden">
+        <!-- Header -->
+        <div class="bg-gradient-to-r from-blue-600 to-purple-600 text-white p-8">
+            <h1 class="text-4xl font-bold mb-2">📅 Batch Timetable</h1>
+            <p class="text-blue-100">Interactive timetable for batch scheduling across labs and time slots</p>
+        </div>
+
+        <!-- Filters -->
+        <div class="bg-gray-50 px-8 py-6 border-b border-gray-200">
+            <form method="GET" class="flex flex-wrap gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Filter by Lab:</label>
+                    <select name="lab" class="px-4 py-2 border border-gray-300 rounded-lg">
+                        <option value="">-- All Labs --</option>
+                        {% for lab in labs %}
+                            <option value="{{ lab.id }}" {% if lab.id|stringformat:"s" == selected_lab %}selected{% endif %}>
+                                {{ lab.name }} (Cap: {{ lab.capacity }})
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Filter by Faculty:</label>
+                    <select name="faculty" class="px-4 py-2 border border-gray-300 rounded-lg">
+                        <option value="">-- All Faculty --</option>
+                        {% for faculty in faculties %}
+                            <option value="{{ faculty.id }}" {% if faculty.id|stringformat:"s" == selected_faculty %}selected{% endif %}>
+                                {{ faculty.name }} ({{ faculty_workload|get_item:faculty.id|get_item:"classes" }} classes)
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <div class="flex items-end gap-2">
+                    <button type="submit" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium">
+                        Filter
+                    </button>
+                    <a href="{% url 'batch_timetable' %}" class="px-6 py-2 bg-gray-400 text-white rounded-lg hover:bg-gray-500 font-medium">
+                        Reset
+                    </a>
+                </div>
+            </form>
+        </div>
+
+        <!-- Legend -->
+        <div class="bg-gray-50 px-8 py-4 border-b border-gray-200 flex flex-wrap gap-6">
+            <div class="flex items-center gap-2">
+                <div class="w-6 h-6 bg-green-100 border border-green-300 rounded"></div>
+                <span><strong>Green - MWF</strong> (Monday, Wednesday, Friday)</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <div class="w-6 h-6 bg-purple-100 border border-purple-300 rounded"></div>
+                <span><strong>Purple - TTS</strong> (Tuesday, Thursday, Saturday)</span>
+            </div>
+        </div>
+
+        <!-- Timetable -->
+        <div class="overflow-x-auto">
+            {% if labs %}
+                <table class="w-full border-collapse">
+                    <!-- Header: Time slots with MWF/TTS sub-columns -->
+                    <thead>
+                        <tr class="bg-gray-200">
+                            <th class="schedule-header w-24 sticky left-0 z-10">Lab</th>
+                            {% for time_slot in time_slots %}
+                                <th colspan="2" class="schedule-header">
+                                    {{ time_slot }}
+                                </th>
+                            {% endfor %}
+                        </tr>
+                        <!-- Sub-header: MWF and TTS labels -->
+                        <tr class="bg-gray-100 border-b border-gray-300">
+                            <th class="day-header sticky left-0 z-10"></th>
+                            {% for time_slot in time_slots %}
+                                <th class="day-header" style="background-color: #dcfce7;">MWF</th>
+                                <th class="day-header" style="background-color: #e9d5ff;">TTS</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+
+                    <!-- Body: Labs and schedules -->
+                    <tbody>
+                        {% for lab in labs %}
+                            <tr class="border-b border-gray-300 hover:bg-gray-50">
+                                <td class="schedule-header sticky left-0 z-5 font-bold text-left w-24">
+                                    {{ lab.name }}<br>
+                                    <span class="text-xs font-normal text-gray-600">Cap: {{ lab.capacity }}</span>
+                                </td>
+                                
+                                {% for time_slot in time_slots %}
+                                    <!-- MWF Column -->
+                                    <td class="schedule-cell mwf">
+                                        {% with key=lab.id|stringformat:"s"|add:"-"|add:time_slot.id|stringformat:"s"|add:"-MWF" %}
+                                            {% with schedule=timetable|get_item:key %}
+                                                {% if schedule %}
+                                                    <div class="font-bold text-green-900">{{ schedule.batch.code }}</div>
+                                                    <div class="text-xs">{{ schedule.faculty.name }}</div>
+                                                    <div class="text-xs">👥 {{ schedule.batch.student_count }}</div>
+                                                {% endif %}
+                                            {% endwith %}
+                                        {% endwith %}
+                                    </td>
+                                    
+                                    <!-- TTS Column -->
+                                    <td class="schedule-cell tts">
+                                        {% with key=lab.id|stringformat:"s"|add:"-"|add:time_slot.id|stringformat:"s"|add:"-TTS" %}
+                                            {% with schedule=timetable|get_item:key %}
+                                                {% if schedule %}
+                                                    <div class="font-bold text-purple-900">{{ schedule.batch.code }}</div>
+                                                    <div class="text-xs">{{ schedule.faculty.name }}</div>
+                                                    <div class="text-xs">👥 {{ schedule.batch.student_count }}</div>
+                                                {% endif %}
+                                            {% endwith %}
+                                        {% endwith %}
+                                    </td>
+                                {% endfor %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% else %}
+                <div class="text-center py-12 text-gray-500">
+                    <h2 class="text-2xl font-semibold mb-2">No Labs Available</h2>
+                    <p>Please add labs to see the timetable.</p>
+                </div>
+            {% endif %}
+        </div>
+
+        <!-- Faculty Workload Summary -->
+        <div class="bg-gray-50 px-8 py-6 border-t border-gray-200">
+            <h3 class="text-xl font-bold mb-4">📊 Faculty Workload Summary</h3>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {% for faculty in faculties %}
+                    {% with workload=faculty_workload|get_item:faculty.id %}
+                        <div class="bg-white p-4 rounded-lg border border-gray-200">
+                            <div class="font-bold text-gray-800">{{ faculty.name }}</div>
+                            <div class="text-sm text-gray-600 mt-2">
+                                <div>⏱️ Total Hours: <span class="font-semibold">{{ workload.hours|floatformat:1 }} hrs/week</span></div>
+                                <div>📚 Classes/Week: <span class="font-semibold">{{ workload.classes }}</span></div>
+                            </div>
+                        </div>
+                    {% endwith %}
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Add custom filters here if needed
+        console.log('Batch Timetable loaded');
+    </script>
+</body>
+</html>
